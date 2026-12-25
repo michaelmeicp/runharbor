@@ -107,3 +107,6 @@ If this workflow would make your agent work easier to manage, a star helps other
 ## License and attribution
 
 [Apache-2.0](LICENSE). This implementation does not copy Orca code. Third-party names describe planned interoperability and do not imply affiliation, endorsement, or shared licensing.
+
+### Workspace UI refresh (review branch)
+Status-count filters make schedules easier to scan, and show the latest non-test run separately from test results. Inbox counts distinguish open and snoozed items; batch selection is restricted to currently visible exceptions. The mock-only release gate and all authorization behavior are unchanged.

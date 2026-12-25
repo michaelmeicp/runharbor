@@ -14,7 +14,7 @@ const app = await createApp({
   mockDelay: 50,
   log: () => {},
 });
-const browser = await chromium.launch({ headless: true });
+const browser = await chromium.launch({ headless: true, ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {}) });
 const context = await browser.newContext({
   viewport: { width: 1440, height: 1080 },
   deviceScaleFactor: 1,
@@ -27,7 +27,8 @@ page.on("pageerror", (e) => errors.push(e.message));
 page.on("console", (m) => {
   if (m.type() === "error") errors.push(m.text());
 });
-mkdirSync("docs/images", { recursive: true });
+const screenshots = process.env.QA_OUTPUT || "docs/images";
+mkdirSync(screenshots, { recursive: true });
 try {
   await page.goto(app.origin);
   await page.getByLabel("One-time setup code").fill(app.setupToken);
@@ -38,9 +39,17 @@ try {
   await page.getByRole("button", { name: "Answer request" }).waitFor();
   assert(app.store.all("schedules").every((s) => s.timezone === "UTC"));
   await page.screenshot({
-    path: "docs/images/inbox-desktop.png",
+    path: join(screenshots, "inbox-desktop.png"),
     fullPage: true,
   });
+  if (!process.env.QA_BASELINE) {
+    await page.locator("article.exception input[type=checkbox]").first().check();
+    assert.equal(await page.locator(".visible-batch").count(),1);
+    await page.locator('[data-inbox-filter="failure"]').click();
+    assert.equal(await page.locator(".visible-batch").count(),0);
+    await page.locator('[data-inbox-filter="all"]').click();
+    assert.equal(await page.locator("article.exception input:checked").count(),0);
+  }
   await page.getByRole("button", { name: "Answer request" }).click();
   await page
     .getByRole("button", { name: "Short overview", exact: true })
@@ -64,7 +73,7 @@ try {
   );
   await page.getByRole("button", { name: "Close dialog" }).click();
   await page.screenshot({
-    path: "docs/images/outputs-desktop.png",
+    path: join(screenshots, "outputs-desktop.png"),
     fullPage: true,
   });
   await page.getByRole("link", { name: "Schedules", exact: true }).click();
@@ -88,14 +97,22 @@ try {
   await card.getByRole("button", { name: "Enable", exact: true }).click();
   await page.getByRole("button", { name: "Confirm", exact: true }).click();
   await card.getByRole("button", { name: "Pause", exact: true }).waitFor();
+  if (!process.env.QA_BASELINE) {
+    await page.locator('[data-schedule-filter="paused"]').click();
+    assert.equal(await card.count(),0);
+    await page.locator('[data-schedule-filter="enabled"]').click();
+    assert.equal(await card.count(),1);
+    assert.match(await card.locator(".schedule-last").textContent(),/No non-test runs yet/);
+    await page.locator('[data-schedule-filter="all"]').click();
+  }
   await page.screenshot({
-    path: "docs/images/schedules-desktop.png",
+    path: join(screenshots, "schedules-desktop.png"),
     fullPage: true,
   });
   await page.getByRole("link", { name: "Usage", exact: true }).click();
   await page.getByRole("heading", { name: "Usage", exact: true }).waitFor();
   await page.screenshot({
-    path: "docs/images/usage-desktop.png",
+    path: join(screenshots, "usage-desktop.png"),
     fullPage: true,
   });
   // Untrusted HTML stays as inert text in the browser.
@@ -171,7 +188,7 @@ try {
   await page.goto(`${app.origin}/#inbox`);
   await page.locator("main").waitFor();
   await page.screenshot({
-    path: "docs/images/inbox-mobile.png",
+    path: join(screenshots, "inbox-mobile.png"),
     fullPage: true,
   });
   await page

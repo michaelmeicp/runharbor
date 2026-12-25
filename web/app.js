@@ -6,6 +6,7 @@ let state,
   events,
   route = location.hash.slice(1) || "inbox",
   filter = "all",
+  scheduleFilter = "all",
   language = localStorage.getItem("language") || "en",
   selected = new Set(),
   refreshTimer;
@@ -23,6 +24,13 @@ const translations = {
   "New task": "新增任務",
   "New project": "新增專案",
   "New schedule": "新增排程",
+  "All schedules": "全部排程",
+  "Enabled schedules": "已啟用排程",
+  "Paused schedules": "手動暫停排程",
+  "Auto-paused": "自動暫停",
+  "Latest non-test run": "最近一次非測試執行",
+  "No non-test runs yet": "尚無非測試執行",
+
   "Needs your attention": "需要你處理的事",
   "A calmer place for agent work.": "讓代理工作井然有序。",
   "Everything is in a good place.": "需要處理的事情都完成了。",
@@ -501,27 +509,19 @@ function render() {
   );
 }
 function inboxView() {
-  const open = state.inbox
-    .filter(
-      (i) =>
-        i.state === "open" || (filter === "snoozed" && i.state === "snoozed"),
-    )
-    .sort(
-      (a, b) =>
-        ({ critical: 0, action: 1, warning: 2, info: 3 })[a.severity] -
-          { critical: 0, action: 1, warning: 2, info: 3 }[b.severity] ||
-        b.updated_at.localeCompare(a.updated_at),
-    );
-  const filtered = open.filter(
-    (i) =>
-      filter === "all" ||
-      (filter === "snoozed" && i.state === "snoozed") ||
-      (filter === "input" && i.type === "input_needed") ||
-      (filter === "failure" &&
-        ["run_failed", "schedule_paused", "security_alert"].includes(i.type)) ||
-      (filter === "quota" && /quota|failover/.test(i.type)) ||
-      (filter === "review" && i.type === "delivery_pending"),
-  );
+  const open = state.inbox.filter((i) => i.state === "open");
+  const matches = (i, f) =>
+    f === "snoozed" ? i.state === "snoozed" : i.state === "open" &&
+    (f === "all" ||
+     (f === "input" && i.type === "input_needed") ||
+     (f === "failure" && ["run_failed", "schedule_paused", "security_alert"].includes(i.type)) ||
+     (f === "quota" && /quota|failover/.test(i.type)) ||
+     (f === "review" && i.type === "delivery_pending"));
+  const filtered = state.inbox.filter((i) => matches(i, filter)).sort(
+    (a,b) => ({ critical:0, action:1, warning:2, info:3 })[a.severity] -
+      ({ critical:0, action:1, warning:2, info:3 })[b.severity] ||
+      b.updated_at.localeCompare(a.updated_at));
+  const visibleIds = filtered.map(i=>i.id).filter(id=>selected.has(id));
   return h(
     "div",
     {},
@@ -563,22 +563,24 @@ function inboxView() {
             ["snoozed", "Snoozed"],
           ].map(([id, label]) =>
             button(
-              label,
+              t(label) + " (" + state.inbox.filter(i=>matches(i,id)).length + ")",
               () => {
                 filter = id;
+                selected.clear();
                 render();
               },
               filter === id ? "active" : "",
+              {"aria-pressed": String(filter===id), "data-inbox-filter":id},
             ),
           ),
         ),
-        selected.size
+        visibleIds.length
           ? h(
               "div",
-              { class: "actions" },
-              badge(`${selected.size} selected`),
+              { class: "actions visible-batch" },
+              badge(`${visibleIds.length} selected`),
               ...["dismiss", "snooze", "resolve"].map((a) =>
-                button(a, () => batch([...selected], a), "small"),
+                button(a, () => batch(visibleIds, a), "small"),
               ),
             )
           : null,
@@ -1015,6 +1017,16 @@ function taskDetail(task) {
   );
 }
 function schedulesView() {
+  const schedules=state.schedules.filter(s=>s.status!=="deleted");
+  const choices=[["all","All schedules"],["enabled","Enabled schedules"],["paused","Paused schedules"],["auto_paused","Auto-paused"]];
+  const matches=(s,id)=>id==="all"||s.status===id;
+  const shown=schedules.filter(s=>matches(s,scheduleFilter));
+  const latest=(schedule)=>state.runs.filter(r=>r.schedule_id===schedule.id&&!r.is_test)
+    .sort((a,b)=>String(b.created_at||b.updated_at||"").localeCompare(String(a.created_at||a.updated_at||"")))[0];
+  const summary=h("div",{class:"schedule-summary","aria-label":"Schedule status filters"},choices.map(([id,label])=>
+    button(t(label)+" · "+schedules.filter(s=>matches(s,id)).length,()=>{scheduleFilter=id;render()},
+      "schedule-stat"+(scheduleFilter===id?" active":""),
+      {"aria-pressed":String(scheduleFilter===id),"data-schedule-filter":id})));
   return h(
     "div",
     {},
@@ -1024,13 +1036,12 @@ function schedulesView() {
       "Each trigger creates a run. Your task and chat lists stay quiet.",
       [button("New schedule", newSchedule, "primary")],
     ),
-    state.schedules.filter((s) => s.status !== "deleted").length
+    summary,
+    shown.length
       ? h(
           "div",
           { class: "cards" },
-          state.schedules
-            .filter((s) => s.status !== "deleted")
-            .map((s) =>
+          shown.map((s) =>
               h(
                 "article",
                 { class: "card" },
@@ -1046,8 +1057,10 @@ function schedulesView() {
                 h(
                   "p",
                   {},
-                  `Next: ${s.status === "enabled" ? fmt(s.next_run_at) : "Paused until you enable it"}`,
+                  `Next: ${s.status === "enabled" ? fmt(s.next_run_at) + (state.status.paused || state.status.stopped ? " · Dispatch paused globally" : "") : "Paused until you enable it"}`,
                 ),
+                h("div",{class:"schedule-last"},h("span",{class:"muted"},t("Latest non-test run")),
+                  latest(s)?h("div",{class:"actions"},statusBadge(latest(s).status),button(fmt(latest(s).created_at||latest(s).updated_at),()=>runDetail(latest(s).id),"linkbutton")):h("p",{},t("No non-test runs yet"))),
                 h(
                   "div",
                   { class: "badges" },
@@ -1107,11 +1120,8 @@ function schedulesView() {
               ),
             ),
         )
-      : empty(
-          "Make good work repeatable.",
-          "Create a schedule, preview the prompt and times, test it, and then enable it.",
-          [button("New schedule", newSchedule, "primary")],
-        ),
+      : schedules.length ? empty("No schedules in this status.", "Choose another status to view the rest.", [button("All schedules",()=>{scheduleFilter="all";render()},"primary")]) :
+        empty("Make good work repeatable.", "Create a schedule, preview the prompt and times, test it, and then enable it.", [button("New schedule", newSchedule, "primary")]),
   );
 }
 async function scheduleDetail(s) {
