@@ -1211,3 +1211,16 @@ pre {
 .aside > * {
   min-width: 0;
 }
+
+/* Portfolio UI update: an at-a-glance exception and schedule workspace. */
+.schedule-summary{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:0 0 20px}
+.schedule-summary .schedule-stat{min-height:56px;text-align:left;background:var(--panel);font-weight:700;color:var(--text);overflow-wrap:anywhere}
+.schedule-summary .schedule-stat[aria-pressed=true]{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
+.schedule-summary .schedule-stat[data-schedule-filter=auto_paused]{border-left:3px solid var(--danger)}
+.schedule-last{margin:10px 0 15px;padding:10px 12px;background:var(--panel2);border-radius:8px;display:grid;gap:4px}
+.schedule-last p{margin:0;font-size:12px}
+.schedule-last .actions{gap:6px;flex-wrap:wrap}
+.schedule-last>span{font-size:11px}
+.tabs button[aria-pressed=true]{border-color:var(--accent)}
+.visible-batch{padding:8px 10px;border:1px solid var(--line);border-radius:8px;margin:8px 0 12px}
+@media(max-width:760px){.schedule-summary{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.schedule-summary .schedule-stat{min-height:48px;font-size:12px;padding:8px}.tabs button{min-height:44px}}
